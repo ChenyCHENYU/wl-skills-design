@@ -1,0 +1,314 @@
+{
+  "version": 1,
+  "module": "订单处理",
+  "sources": [
+    {
+      "id": "REQ",
+      "version": "v2",
+      "location": "01-order-review.md · REQ §4"
+    },
+    {
+      "id": "CASE",
+      "version": "v2",
+      "location": "01-order-review.md · CASE §2"
+    },
+    {
+      "id": "IF",
+      "version": "v1",
+      "location": "01-order-review.md · IF §3"
+    }
+  ],
+  "features": [
+    {
+      "id": "F1",
+      "name": "确认订单",
+      "object": "订单",
+      "action": "确认",
+      "result": "待确认变为已确认，记一条确认履历",
+      "change": "modify",
+      "sourceIds": [
+        "REQ",
+        "CASE",
+        "IF"
+      ],
+      "entry": "订单 / 订单处理 / 确认",
+      "roles": [
+        "经办人"
+      ],
+      "work": [
+        "ui",
+        "service",
+        "integration",
+        "test"
+      ],
+      "cases": [
+        {
+          "id": "C1",
+          "type": "normal",
+          "given": "有权限且订单为待确认",
+          "when": "确认订单",
+          "then": "状态为已确认，履历新增一次，下游收到通知"
+        },
+        {
+          "id": "C2",
+          "type": "exception",
+          "given": "同一笔确认已经成功",
+          "when": "重发原请求",
+          "then": "状态不变，履历和通知均不重复"
+        }
+      ]
+    },
+    {
+      "id": "F2",
+      "name": "撤销确认",
+      "object": "订单",
+      "action": "撤销确认",
+      "result": "撤销成功后订单回到待确认",
+      "change": "add",
+      "sourceIds": [
+        "REQ",
+        "CASE",
+        "IF"
+      ],
+      "entry": "订单 / 订单处理 / 撤销确认",
+      "roles": [
+        "经办人"
+      ],
+      "work": [
+        "ui",
+        "service",
+        "integration",
+        "test"
+      ],
+      "cases": [
+        {
+          "id": "C3",
+          "type": "normal",
+          "given": "订单已确认且下游允许撤销",
+          "when": "撤销确认",
+          "then": "收到下游成功回执后恢复待确认并保留撤销履历"
+        },
+        {
+          "id": "C4",
+          "type": "boundary",
+          "given": "下游已开始处理并拒绝撤销",
+          "when": "请求撤销确认",
+          "then": "订单仍为已确认，提示拒绝原因"
+        }
+      ]
+    },
+    {
+      "id": "F3",
+      "name": "批量撤销",
+      "object": "订单批次",
+      "action": "撤销",
+      "result": "逐笔返回撤销结果",
+      "change": "pending",
+      "sourceIds": [
+        "REQ"
+      ],
+      "reason": "批内部分失败是否回滚尚未确定",
+      "owner": "业务代表"
+    }
+  ],
+  "people": [
+    {
+      "id": "页面岗",
+      "capacity": 1
+    },
+    {
+      "id": "服务岗",
+      "capacity": 1
+    },
+    {
+      "id": "联调岗",
+      "capacity": 0.5
+    },
+    {
+      "id": "测试岗",
+      "capacity": 1
+    }
+  ],
+  "calendar": {
+    "holidays": [],
+    "workingDays": []
+  },
+  "tasks": [
+    {
+      "id": "F1-ui",
+      "title": "确认入口与结果提示",
+      "featureIds": [
+        "F1"
+      ],
+      "kind": "ui",
+      "owner": "页面岗",
+      "dependsOn": [],
+      "caseIds": [
+        "C1",
+        "C2"
+      ],
+      "acceptance": "重复点击后仍显示同一确认结果",
+      "estimate": {
+        "low": 0.5,
+        "likely": 1,
+        "high": 1.5,
+        "basis": "复用详情页，补入口和响应提示"
+      },
+      "start": "2026-01-05",
+      "end": "2026-01-05",
+      "actual": 1
+    },
+    {
+      "id": "F1-service",
+      "title": "确认状态与防重",
+      "featureIds": [
+        "F1"
+      ],
+      "kind": "service",
+      "owner": "服务岗",
+      "dependsOn": [],
+      "caseIds": [
+        "C1",
+        "C2"
+      ],
+      "acceptance": "相同请求只产生一条履历",
+      "estimate": {
+        "low": 1,
+        "likely": 1.5,
+        "high": 2,
+        "basis": "新增状态校验，复用请求号和履历表"
+      },
+      "start": "2026-01-05",
+      "end": "2026-01-06",
+      "actual": 2,
+      "varianceReason": "增加重复请求并发验证"
+    },
+    {
+      "id": "F2-ui",
+      "title": "撤销入口与拒绝提示",
+      "featureIds": [
+        "F2"
+      ],
+      "kind": "ui",
+      "owner": "页面岗",
+      "dependsOn": [],
+      "caseIds": [
+        "C3",
+        "C4"
+      ],
+      "acceptance": "拒绝后仍可查看原状态和原因",
+      "estimate": {
+        "low": 0.5,
+        "likely": 1,
+        "high": 1.5,
+        "basis": "沿用确认入口，增加撤销条件"
+      },
+      "start": "2026-01-06",
+      "end": "2026-01-06"
+    },
+    {
+      "id": "F2-service",
+      "title": "撤销规则与履历",
+      "featureIds": [
+        "F2"
+      ],
+      "kind": "service",
+      "owner": "服务岗",
+      "dependsOn": [],
+      "caseIds": [
+        "C3",
+        "C4"
+      ],
+      "acceptance": "仅在回执允许时撤销",
+      "estimate": {
+        "low": 1,
+        "likely": 2,
+        "high": 3,
+        "basis": "新增允许和拒绝两条路径及回退履历"
+      },
+      "start": "2026-01-07",
+      "end": "2026-01-08"
+    },
+    {
+      "id": "I1",
+      "title": "共用通知与回执联调",
+      "featureIds": [
+        "F1",
+        "F2"
+      ],
+      "kind": "integration",
+      "owner": "联调岗",
+      "dependsOn": [
+        "F1-service",
+        "F2-service"
+      ],
+      "caseIds": [
+        "C1",
+        "C2",
+        "C3",
+        "C4"
+      ],
+      "acceptance": "核对同一单号两端结果及重复通知",
+      "estimate": {
+        "low": 0.5,
+        "likely": 1,
+        "high": 2,
+        "basis": "共用同一测试端，覆盖正常、防重和拒绝"
+      },
+      "start": "2026-01-09",
+      "end": "2026-01-12"
+    },
+    {
+      "id": "F1-test",
+      "title": "确认验收",
+      "featureIds": [
+        "F1"
+      ],
+      "kind": "test",
+      "owner": "测试岗",
+      "dependsOn": [
+        "I1",
+        "F1-ui"
+      ],
+      "caseIds": [
+        "C1",
+        "C2"
+      ],
+      "acceptance": "复核确认、重放和通知记录",
+      "estimate": {
+        "low": 0.5,
+        "likely": 1,
+        "high": 2,
+        "basis": "准备待确认与已确认数据，验证两端记录"
+      },
+      "start": "2026-01-13",
+      "end": "2026-01-13"
+    },
+    {
+      "id": "F2-test",
+      "title": "撤销验收",
+      "featureIds": [
+        "F2"
+      ],
+      "kind": "test",
+      "owner": "测试岗",
+      "dependsOn": [
+        "I1",
+        "F2-ui"
+      ],
+      "caseIds": [
+        "C3",
+        "C4"
+      ],
+      "acceptance": "核对成功回退、拒绝后原状态与履历",
+      "estimate": {
+        "low": 0.5,
+        "likely": 1,
+        "high": 2,
+        "basis": "分别模拟下游允许、拒绝并复查"
+      },
+      "start": "2026-01-14",
+      "end": "2026-01-14"
+    }
+  ]
+}

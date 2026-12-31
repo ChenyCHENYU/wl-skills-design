@@ -17,6 +17,10 @@
 
 **Business facts → Requirements and flows → Database and APIs → Cross-document review → Repair and recheck → Development handoff**
 
+## From approved scope to work assignments
+
+Use the [reviewed input](files/.github/skills/planning-wbs/examples/reviewed.json) to record business results, roles, entry points and acceptance cases. Run `wl-design-wbs draft --file reviewed.json` for a JSON draft on stdout. Consolidate shared tasks and confirm estimates, evidence, owners, dependencies and dates. Run `wl-skills-design verify wbs --file dispatch.wbs.json` against the revised plan and `wl-design-wbs report --file dispatch.wbs.json` to print the Markdown handoff. Human review covers business completeness, estimate quality and resource availability. The CLI accepts structured JSON only.
+
 ## Compact integration
 
 The default installation keeps canonical skills, standards, templates, examples, and adapter implementations inside the npm package. Projects receive only selected host entry points and `.wl-skills/state/design/` ownership and execution records. Use `init --hosts codex,zcode,kilo`; these agents share `.agents/skills`. `--hosts` takes precedence over the compatible `--editor` option. Explicit `--integration expanded` materializes legacy resources, and `--hosts all` opts into all supported hosts. The `wlSkills` configuration lives in existing `package.json`, or `.wl-skills/config.json` for projects without npm metadata. Routing returns actual readable resource paths, with project overrides taking precedence. Migration cleans only unchanged owned contributions and preserves user modifications, project contracts, and foreign files.

@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "module": "",
+  "sources": [
+    {
+      "id": "",
+      "version": "",
+      "location": ""
+    }
+  ],
+  "features": [
+    {
+      "id": "",
+      "name": "",
+      "object": "",
+      "action": "",
+      "result": "",
+      "change": "",
+      "sourceIds": [],
+      "entry": "",
+      "roles": [],
+      "cases": [
+        {
+          "id": "",
+          "type": "",
+          "given": "",
+          "when": "",
+          "then": ""
+        }
+      ],
+      "work": []
+    }
+  ],
+  "people": [],
+  "calendar": {
+    "holidays": [],
+    "workingDays": []
+  }
+}

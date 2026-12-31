@@ -50,6 +50,7 @@ test("机械验证：流程图结构缺陷被检出", () => withTemp((dir) => {
   const report = verifyFlowchartFile(file);
   assert.strictEqual(report.ok, false);
   const fails = report.checks.filter((item) => item.status === "fail").map((item) => item.rule);
+  assert.ok(report.checks.some(item => item.status === "fail" && item.message.includes("missing") && item.message.includes("e1.target")));
   assert.ok(fails.includes("引用"), `断链/重复 ID 应报错，实际：${fails.join(",")}`);
 }));
 
@@ -156,3 +157,60 @@ test("CLI verify db/api 端到端", () => {
   assert.ok(output.receipt.checks.some((item) => item.status === "skipped"));
   }
 });
+
+test("需求说明书的画面对照表不能把自己的引用当成定义，错误指向实际行", () => withTemp(dir => {
+  const target = path.join(dir, "spec");
+  fs.cpSync(DEMO_SPEC, target, { recursive: true });
+  const file = path.join(target, "4.1-inspection.md");
+  const original = fs.readFileSync(file, "utf8");
+  const changed = original.replace("EQIP-A-01-E-02 | 提交点检单 | 点检单列表 | EQIP001", "EQIP-A-01-E-97 | 提交点检单 | 点检单列表 | EQIP099");
+  const line = changed.split("\n").findIndex(item => item.includes("EQIP099")) + 1;
+  fs.writeFileSync(file, changed);
+  const broken = verifySpecDir(target);
+  for (const [rule, code] of [["X02", "EQIP-A-01-E-97"], ["X03", "EQIP099"]]) {
+    assert.ok(broken.checks.some(item => item.rule === rule && item.status === "fail"
+      && item.evidence === "4.1-inspection.md:" + line && item.message.includes(code)));
+  }
+  assert.ok(!broken.checks.some(item => item.rule === "C02" && item.status === "fail"));
+  fs.writeFileSync(file, original);
+  const repaired = verifySpecDir(target);
+  assert.equal(repaired.mechanicalOk, true);
+  assert.equal(repaired.validationStatus, "partial");
+  assert.ok(repaired.coverage.semantic.every(item => item.status === "skip"));
+}));
+
+test("数据库明细表后缀、主键、字段名及唯一索引按精确标识核验", () => withTemp(dir => {
+  const target = path.join(dir, "db");
+  fs.cpSync(DEMO_DB, target, { recursive: true });
+  const file = path.join(target, "01-inspection.md");
+  const original = fs.readFileSync(file, "utf8");
+  const changed = original.replaceAll("eqm_inspection_dtl", "eqm_inspection_err")
+    .replace("主键 | PK", "主键 | -")
+    .replace("`result` | 点检结论", "`BAD_Field` | 点检结论")
+    .replace("唯一 | `inspection_no`", "唯一 | `inspection_no_extra`");
+  fs.writeFileSync(file, changed);
+  const broken = verifyDbDir(target);
+  for (const rule of ["A02", "A03", "B02", "C03"]) {
+    assert.ok(broken.checks.some(item => item.rule === rule && item.status === "fail"), rule);
+    assert.ok(!broken.checks.some(item => item.rule === rule && item.status === "pass"), rule);
+  }
+  fs.writeFileSync(file, original);
+  assert.equal(verifyDbDir(target).mechanicalOk, true);
+}));
+
+test("接口字段问题指向源文档原行，无 JSON 示例时不记通过", () => withTemp(dir => {
+  const target = path.join(dir, "api");
+  fs.cpSync(DEMO_API, target, { recursive: true });
+  const file = path.join(target, "01-inspection.md");
+  const original = fs.readFileSync(file, "utf8");
+  const changed = original.replace("string | 可空 | 精确匹配过滤", " |  | 精确匹配过滤").replace(/```json[\s\S]*?```/g, "");
+  const line = changed.split("\n").findIndex(item => item.includes("精确匹配过滤")) + 1;
+  fs.writeFileSync(file, changed);
+  const report = verifyApiDir(target);
+  for (const rule of ["B04", "B07"]) {
+    assert.ok(report.checks.some(item => item.rule === rule && item.status === "fail" && item.evidence === "01-inspection.md:" + line));
+  }
+  assert.deepEqual(report.checks.filter(item => item.rule === "B06").map(item => item.status), ["skip"]);
+  fs.writeFileSync(file, original);
+  assert.equal(verifyApiDir(target).mechanicalOk, true);
+}));

@@ -61,7 +61,10 @@
       "intents": ["create", "validate", "review", "repair"],
       "triggers": {
         "exact": ["需求设计说明书", "功能设计", "ipo 表", "ipo表", "流程说明", "活动说明", "画面逻辑", "功能规格", "需求说明书"],
-        "combinations": [{ "verbs": ["写", "编写", "整理", "撰写"], "objects": ["需求", "详设"] }],
+        "combinations": [
+          { "verbs": ["写", "编写", "整理", "撰写"], "objects": ["需求", "详设"] },
+          { "verbs": ["检查", "验证", "校验", "复核", "核对", "审查", "评审"], "objects": ["设计说明书"], "exclude": ["接口", "api", "数据库", "数据表", "架构", "原型", "测试", "硬件", "电气", "机械"] }
+        ],
         "negative": ["openapi specification", "json schema", "代码规范"]
       },
       "context": {
@@ -242,6 +245,32 @@
         "signals": ["代码", "架构", "分层", "模块"]
       },
       "outputs": ["代码结构设计", "模块依赖矩阵", "契约边界", "质量门与追踪矩阵"]
+    },
+    {
+      "id": "planning.wbs",
+      "name": "单模块功能拆分与 WBS 派工",
+      "status": "released",
+      "version": "1.0",
+      "priority": 85,
+      "skillPath": "planning-wbs/SKILL.md",
+      "standardPaths": ["standards/10-wbs.md"],
+      "promptPaths": ["prompts/create-wbs.prompt.md", "prompts/validate-wbs.prompt.md"],
+      "intents": ["create", "validate", "review", "repair", "maintain"],
+      "triggers": {
+        "exact": ["wbs", "工作分解结构", "work breakdown structure", "单模块功能拆分", "功能点拆分", "人天估算"],
+        "combinations": [
+          { "verbs": ["拆分", "拆解", "分解", "梳理", "拆出"], "objects": ["功能点", "开发任务", "派工任务"] },
+          { "verbs": ["估算", "评估", "核对", "复核", "检查", "合理"], "objects": ["开发人天", "任务人天", "开发工作量", "派工计划"] },
+          { "verbs": ["生成", "编制", "制定"], "objects": ["开发任务清单", "派工计划", "派工表"] }
+        ],
+        "negative": ["代码 review", "code review", "pr review", "翻译", "合同计价"]
+      },
+      "context": {
+        "blocking": ["本期模块与范围", "评审资料和业务测试用例，或待复核的派工表"],
+        "optional": ["可比任务实绩", "接手人估算依据", "人员可用时间与工作日历", "外部交接条件"],
+        "signals": ["功能点", "派工", "估工", "人天", "排期", "工作量", "业务用例"]
+      },
+      "outputs": ["功能点与来源", "任务和依赖", "估工依据与待确认项", "WBS 派工草案和校验结果"]
     }
   ]
 }

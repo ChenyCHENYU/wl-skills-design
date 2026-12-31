@@ -118,12 +118,16 @@ test("targets 空数组与 Schema 一致（运行时接受空范围）", () => {
 });
 
 
-test("公开inventory的全部10个Skill声明当前包绝对resourcePath，不读取调用项目override", t => {
+test("公开inventory的全部11个Skill声明当前包绝对resourcePath，不读取调用项目override", t => {
   const packageRoot = fs.realpathSync(path.resolve(__dirname, ".."));
   const described = protocol.describe();
   const skills = described.inventory.skills;
   assert.deepEqual(described.inventory.loadErrors, []);
-  assert.equal(skills.length, 10);
+  assert.equal(skills.length, 11);
+  assert.ok(skills.some((skill) => skill.id === "planning.wbs"));
+  const wbs = described.inventory.executors.find((executor) => executor.id === "verify-wbs");
+  assert.deepEqual(wbs.command, ["verify", "wbs"]);
+  assert.deepEqual(wbs.when.skills, ["planning.wbs"]);
   for (const skill of skills) {
     assert.ok(path.isAbsolute(skill.resourcePath), skill.id);
     assert.ok(fs.realpathSync(skill.resourcePath).startsWith(packageRoot + path.sep), skill.id);

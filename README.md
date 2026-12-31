@@ -28,6 +28,7 @@
 | 设计数据库与接口 | ER、数据字典、DDL、接口定义 | 字段一致性、类型、索引、响应与错误码 |
 | 接收半成品文档 | 差距报告、补全任务、待确认清单 | 结构缺口、术语与字典值漂移 |
 | 评审与变更分析 | 问题清单、追溯矩阵、影响与复验顺序 | 需求、流程、数据、接口是否对应 |
+| 单模块功能拆分与 WBS 派工 | 菜单岗位、业务用例、任务草稿、派工核对表 | 重复功能、用例覆盖、估算依据、依赖、同一人可用量和偏差 |
 
 规则包含 **[M] 机械检查**与 **[J] 语义判断**：CLI 执行已实现的机械项，Agent 辅助评审业务语义，负责人确认事实和交付结论。
 
@@ -45,6 +46,23 @@
 四个 MCP 服务会先显示简短中文调用回执，保留实际 `runId`、工具名与执行/验证状态；部分验证会说明未完成原因。机器调用方优先读取 `structuredContent`，兼容 JSON 保留在后续文本块，不再固定对 `content[0].text` 做 `JSON.parse`。仅工具返回、计划建立、检查通过分别展示；没有关联检查记录时明确说明。
 
 ZCode 用户请使用 `--host zcode`，打开实际项目，在 Settings → Skills 刷新并核对启用；仍未出现时用新会话验证。ZCode 不会递归发现所有子项目，也不会合并子项目 AGENTS；不要为显示五包而复制同名入口。每包说明应把具体用途放在前 250 字符，超 1024 字符会被丢弃。显式选择和自然语言自动选择共用技能清单，自动选择还受元数据预算、当前 Agent 的工具开关与任务匹配影响。[官方技能说明](https://zcode.z.ai/en/docs/skill)
+
+## 业务评审，无需在项目安装 npm 依赖
+
+把需求说明、流程和业务表单放到个人工作目录，用 AI 编辑器打开这个目录。 电脑需要 Node.js 20+。以下命令按 npm 的全局路径安装一次，后续可重复使用。
+
+```bash
+npm install -g @agile-team/wl-skills-design
+wl-skills-design workspace --hosts codex
+```
+
+打开命令返回的目录，在新会话发送 `$wl-skills-design 根据需求.md 编写采购申请需求设计说明书，先确认审批角色和例外处理。`。由编辑器按技能生成文档后，用 verify spec 检查结构。业务语义仍需评审。本包提供技能和 CLI，没有独立 MCP 服务。
+
+默认目录为 `~/WL/wl-skills-design`，可用 `--dir` 指定专用空目录。按实际编辑器选 `--hosts codex,gemini` 等。工作目录关联本机安装，工具移动后用 `workspace --refresh` 更新。命令行的 `workspace task "需求"` 只建立任务和提示下一步，`workspace status 任务号` 查回执。多个包协作可指定同一个专用目录和任务号。
+
+**选择 AI 工具**　接入或更新时可加 `--hosts workbuddy`、`--hosts trae`，或用 `--hosts generic` 只生成通用入口。切换只作用于本包。项目统一偏好保存在 `wlSkills.hosts`，单包差异保存在 `wlSkills.packages.design`。没有 package.json 时读取 `.wl-skills/config.json`。
+
+已有工程可先用 `wl-skills-design workspace sync --project <项目路径>` 预览已接入包的配置差异。确认后会执行可恢复包的本地 update，同步受管入口。仅对信任的工程和本地执行器使用确认参数。配置就绪后仍需在编辑器中实际调用验证。
 
 ## 精简项目集成
 
@@ -112,6 +130,25 @@ npx --no-install wl-skills-design status --run-id inspection-review --json
 
 授权修复后，用同一 `runId` 更新任务计划并再验，避免沿用修改前的检查结论。`status` 显示执行状态、检查范围、失效证据和待检查项；机械项通过仍可能是 `partial`，业务语义与最终图形渲染需要继续复核。
 
+## 从业务评审到 WBS 派工
+
+让需求人员和测试先按[填写示例](files/.github/skills/planning-wbs/examples/01-order-review.md)核对每个业务结果及用例。把确认的来源、入口、岗位和所需工作写进[评审输入](files/.github/skills/planning-wbs/templates/reviewed.json)。在安装了此版本的项目中运行以下命令。
+
+```bash
+npx --no-install wl-design-wbs draft --file docs/wbs/reviewed.json
+```
+
+草稿只写到标准输出。保留原计划，把草稿另存后合并共用工作，补齐人天及依据、接手人、日期和依赖。以下示例假设已将复核版保存为 `docs/wbs/dispatch.wbs.json`，每次新评审使用独立的 runId。
+
+```bash
+npx --no-install wl-skills-design task --input "校验 WBS 派工清单" --file docs/wbs/dispatch.wbs.json --run-id module-review --json
+npx --no-install wl-skills-design verify wbs --file docs/wbs/dispatch.wbs.json --run-id module-review --json
+npx --no-install wl-skills-design status --run-id module-review --json
+npx --no-install wl-design-wbs report --file docs/wbs/dispatch.wbs.json
+```
+
+[核对表](files/.github/skills/planning-wbs/templates/wbs.md)可用于手工查阅原件。CLI 读取结构化 JSON，输出 Markdown 供讨论。原始 Word、Excel 的业务含义、估算可比性及实际到岗情况仍需对照原件确认。详见[检查范围和人工判断](files/.github/standards/10-wbs.md)。
+
 ## 校验入口
 
 | 产物 | 命令 |
@@ -120,6 +157,7 @@ npx --no-install wl-skills-design status --run-id inspection-review --json
 | 泳道流程图 | `npx --no-install wl-skills-design verify flowchart --file docs/flowchart/input.drawio` |
 | 数据库设计 | `npx --no-install wl-skills-design verify db --target .` |
 | 接口设计 | `npx --no-install wl-skills-design verify api --target .` |
+| WBS 派工 | `npx --no-install wl-skills-design verify wbs --file docs/wbs/dispatch.wbs.json` |
 | 可选设计模型 | `npx --no-install wl-skills-design validate-model --model docs/design-model.json` |
 
 指定 `--file` 只检查该文件或目录，不借其他文件判通过。CI 调用同一 CLI，并归档输出与本次回执；跨文档评审不能被单文件检查替代。完整机械覆盖、未实现项和公开集成协议见[公开 API 与执行边界](docs/public-api.md)。

@@ -91,3 +91,42 @@ test("无领域内容的文件不能借 partial 宣称机械通过；相对路�
   const relative = path.relative(process.cwd(), path.join(repo, "demo/docs/db"));
   assert.equal(verifyDbDir(relative).mechanicalOk, true);
 }));
+
+test("工程根按既有领域资料目录验证，不读取依赖示例或编辑器说明，漏查领域文件仍暴露", () => fixture((root, run) => {
+  fs.cpSync(path.join(repo, "demo/docs/flow"), path.join(root, "docs/flow"), { recursive: true });
+  fs.mkdirSync(path.join(root, "node_modules/dependency/docs"), { recursive: true });
+  fs.writeFileSync(path.join(root, "node_modules/dependency/docs/broken.drawio"), "invalid dependency example");
+  for (const [domain, task] of [["spec", "检查需求设计说明书"], ["flowchart", "检查流程图设计"], ["db", "验证数据库设计"], ["api", "验证REST接口设计"]]) {
+    const runId = `root-${domain}`;
+    const planned = JSON.parse(run("task", "--input", task, "--file", ".", "--run-id", runId).stdout);
+    assert.equal(planned.ready, true, JSON.stringify(planned));
+    const executed = run("verify", domain, "--file", ".", "--run-id", runId);
+    const result = JSON.parse(executed.stdout); assert.ok(result.receipt.checkedFiles.length > 0, executed.stderr);
+    assert.ok(result.receipt.checkedFiles.every(file => file.path.startsWith(domain === "flowchart" ? "docs/flow/" : `docs/${domain}/`)));
+    const status = JSON.parse(run("status", "--run-id", runId).stdout);
+    assert.equal(status.stale, false); assert.deepEqual(status.scopeGaps, []);
+  }
+  const missed = "docs/api/unverified.md"; fs.writeFileSync(path.join(root, missed), "# 待验证接口\n");
+  const status = JSON.parse(run("status", "--run-id", "root-api").stdout);
+  assert.equal(status.stale, true); assert.ok(status.scopeGaps.some(gap => gap.path === missed));
+}));
+
+test("工程根缺少需求资料保持明确未验证，不用 AGENTS 或依赖示例冒充输入", () => fixture((root, run) => {
+  fs.rmSync(path.join(root, "docs/spec"), { recursive: true });
+  run("task", "--input", "检查需求设计说明书", "--file", ".", "--run-id", "missing-spec-root");
+  const checked = run("verify", "spec", "--file", ".", "--run-id", "missing-spec-root");
+  assert.equal(checked.status, 1); assert.match(checked.stderr, /未找到需求说明书目录/);
+  const status = JSON.parse(run("status", "--run-id", "missing-spec-root").stdout);
+  assert.equal(status.validationStatus, "unverified"); assert.deepEqual(status.scopeGaps, []); assert.deepEqual(status.tools[0].checkedFiles, []);
+}));
+
+test("需求目录存在但只有任意名称 Markdown 时准确说明分册约定，不能误报目录不存在", () => fixture((root, run) => {
+  const directory = path.join(root, "docs/spec"); fs.rmSync(directory, { recursive: true }); fs.mkdirSync(directory);
+  fs.writeFileSync(path.join(directory, "requirements.md"), "# 需求设计资料\n\n尚未按分册命名。\n");
+  run("task", "--input", "检查需求设计说明书", "--file", ".", "--run-id", "unrecognized-spec-root");
+  const checked = run("verify", "spec", "--file", ".", "--run-id", "unrecognized-spec-root");
+  assert.equal(checked.status, 1); assert.match(checked.stderr, /目录已存在.*ch1-3\.md.*4\.x-\*\.md/); assert.doesNotMatch(checked.stderr, /未找到需求说明书目录/);
+  const status = JSON.parse(run("status", "--run-id", "unrecognized-spec-root").stdout);
+  assert.equal(status.validationStatus, "unverified"); assert.deepEqual(status.tools[0].checkedFiles, []);
+  assert.ok(status.scopeGaps.some(gap => gap.path === "docs/spec/requirements.md"));
+}));

@@ -8,6 +8,10 @@ module.exports = [
   },
   js.configs.recommended,
   {
+    files: ["lib/verify.js", "lib/router.js"],
+    rules: { complexity: ["error", 20] },
+  },
+  {
     languageOptions: {
       ecmaVersion: 2023,
       sourceType: "commonjs",

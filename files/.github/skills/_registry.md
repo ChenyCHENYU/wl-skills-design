@@ -14,6 +14,7 @@
 | 变更影响分析 | ✅ v1.1 | `cross-change-impact/SKILL.md` | impact / validate | 不分析代码依赖升级 |
 | 文档接入与补全 | ✅ v1.0 | `doc-intake/SKILL.md` | validate / review / create / maintain | 不做代码补全或翻译 |
 | 代码结构设计 | ✅ v1.0 | `code-architecture/SKILL.md` | create / validate / review / repair | 不处理普通 code/PR review |
+| 单模块功能拆分与 WBS 派工 | ✅ v1.0 | `planning-wbs/SKILL.md` | create / validate / review / repair / maintain | 从评审资料和业务用例生成草案，估工与派工须项目确认 |
 
 ## 路由规则
 

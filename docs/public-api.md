@@ -6,10 +6,11 @@
 
 | 入口 | 兼容性审查对象 | 验证方式与限制 |
 |---|---|---|
-| `wl-skills-design` CLI | 已有命令、选项、退出码、JSON 结果、文件/目录范围 | CLI 与四域真实样例、合规/违规正反例；保留旧入口 |
+| `wl-skills-design` CLI | 已有命令、选项、退出码、JSON 结果、文件/目录范围 | CLI 与五域真实样例、合规/违规正反例；保留旧入口 |
+| `wl-design-wbs` CLI | `draft --file` 和 `report --file` | 只读评审或派工 JSON，输出草稿 JSON 或 Markdown 到标准输出。退出码 0 表示生成完成，1 表示输入错误，2 表示参数错误 |
 | `protocol describe/request` | 协议 v1 信封、动态 Schema、能力与执行器声明、错误语义 | 保留五个原操作，追加 `execute` / `executor-invoke-v1`；宿主不导入私有库 |
 | 项目受管资产 | state 所有权、旧版正常 update、profile、备份/恢复/卸载、外来区块保护 | 隔离迁移/冲突/回滚/恢复夹具；不得认领或覆盖用户文件 |
-| 10 个 Skill 与9份标准 | 技能标识、安装路径、意图判定、规则编号、[M]/[J] 划分 | 语料与目录一致性、机械结构检查；业务事实缺失保留 Pending |
+| 11 个 Skill 与 10 份标准 | 技能标识、安装路径、意图判定、规则编号、[M]/[J] 划分 | 语料与目录一致性、机械结构检查；业务事实缺失保留 Pending |
 | 设计模型与文档产物 | JSON Schema、稳定 ID/引用、draw.io 语义/几何、Markdown/DDL/OpenAPI 结构 | 模型、布局及文档回归；语义与最终渲染需额外证据 |
 
 本包没有 npm `main` 库入口，也未把 `lib/verify.js` 等私有模块声明为宿主 API。目录里存在库文件不意味着允许外部依赖其私有函数签名；外部通过已发布 CLI 或公开协议调用。
@@ -18,7 +19,7 @@
 
 ## 执行所有权
 
-`lib/executors.json` 发布只读执行器与参数 Schema，`lib/executor-invoke.js` 维护本包领域到原 CLI 的参数映射。共用辅助层负责协议校验、真实 status 准入、路径边界及子进程生命周期；它不定义 Design 的业务规则。宿主不维护 spec/db/api/flowchart 的 CLI 参数副本。
+`lib/executors.json` 发布只读执行器与参数 Schema，`lib/executor-invoke.js` 维护本包领域到原 CLI 的参数映射。共用辅助层负责协议校验、真实 status 准入、路径边界及子进程生命周期；它不定义 Design 的业务规则。宿主不维护 spec/db/api/flowchart/wbs 的 CLI 参数副本。
 
 | executorId | 对应 Skill 领域 | 原执行器 |
 |---|---|---|
@@ -26,6 +27,7 @@
 | `verify-flowchart` | requirements.flowchart | `verify flowchart --file <target>` |
 | `verify-db` | data.database | `verify db --file <target>` |
 | `verify-api` | api.restful | `verify api --file <target>` |
+| `verify-wbs` | planning.wbs | `verify wbs --file <target>` |
 
 每个执行器的 `parameters.targets` 恰好包含一个文件或目录，必须与真实任务计划目标一致。文件检查不扩展到兄弟文件，目录检查按原领域验证器范围执行。布局生成、安装/恢复、业务修复不属于这个只读执行入口。
 
@@ -39,7 +41,7 @@
 
 ## 成熟度的实际限制
 
-10 个 Skill 提供可发现的指导流程，四域验证器执行确定的机械子集。流程图布局与验证器共享 XML 属性读取、有限数值/尺寸及每页 `parent` 无环检查，缺失引用、父环或非法几何不属于合法图；跨页复用 ID、`source/target` 业务回路、单引号 XML 属性与科学计数数值继续允许，`edgeLabel` 可省略宽高。布局回归能证明指定活动结构、文字空间与整体几何，不等于所有 draw.io 形状、字体和最终宿主渲染都已验收。未覆盖机械项保持 skip；语义、业务事实、真实编辑器加载/模型读取和最终视觉验收需要各自证据。完整生命周期及旧版迁移是独立于协议的发布门。
+11 个 Skill 提供可发现的指导流程，五域验证器执行确定的机械子集。流程图布局与验证器共享 XML 属性读取、有限数值/尺寸及每页 `parent` 无环检查，缺失引用、父环或非法几何不属于合法图；跨页复用 ID、`source/target` 业务回路、单引号 XML 属性与科学计数数值继续允许，`edgeLabel` 可省略宽高。布局回归能证明指定活动结构、文字空间与整体几何，不等于所有 draw.io 形状、字体和最终宿主渲染都已验收。未覆盖机械项保持 skip；语义、业务事实、真实编辑器加载/模型读取和最终视觉验收需要各自证据。完整生命周期及旧版迁移是独立于协议的发布门。
 
 规则目录、中文提示名称和验证覆盖从本包标准共用一个解析器读取，支持 F01 等规则及 FC-01 等复合 ID。带 M/J 类别的清单优先于解释表；任务不会因解析遗漏静默丢掉 FC 联查约束。流程图 FC-01–FC-03 继续作为未实现的机械项输出 skip 并保留为 pendingChecks，调用方必须展示这项限制。
 

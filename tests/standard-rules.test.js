@@ -54,3 +54,27 @@ test("真实流程图 task/notice/verify/status 包含全部 20 项且联查未�
     }
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test("需求、数据库和接口的任务清单与校验清单同源，排除示例和创作指导", () => {
+  const { decide } = require("../lib/task-runtime.js");
+  const { verifySpecDir, verifyApiDir, verifyDbDir } = require("../lib/verify.js");
+  const demo = path.resolve(__dirname, "../demo/docs");
+  for (const [task, id, result, count] of [
+    ["只检查现有的设计说明书", "requirements.spec", verifySpecDir(path.join(demo, "spec/equipment")), 44],
+    ["检查数据库设计", "data.database", verifyDbDir(path.join(demo, "db")), 34],
+    ["检查接口文档", "api.restful", verifyApiDir(path.join(demo, "api")), 38],
+  ]) {
+    const plan = decide(demo, task);
+    assert.equal(plan.requiredChecks.length, count);
+    assert.deepEqual(plan.requiredChecks, result.coverage.checks.map(rule => id + ":" + rule.id));
+    if (id === "requirements.spec") {
+      for (const key of ["I02", "I02b", "I02c", "H03"]) {
+        assert.ok(result.coverage.semantic.some(rule => rule.id === key && rule.status === "skip"));
+      }
+      assert.ok(!plan.requiredChecks.includes("requirements.spec:GB1"));
+    }
+  }
+  const prototype = decide(demo, "生成低保真原型");
+  assert.equal(prototype.requiredChecks.length, 23);
+  assert.ok(!prototype.requiredChecks.includes("requirements.prototype:P0"));
+});

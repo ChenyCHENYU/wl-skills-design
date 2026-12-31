@@ -93,6 +93,21 @@ try {
   const host = JSON.parse(runInstalled(["doctor", "--host", "codex", "--json"], agents));
   assert.strictEqual(host.hostDiscovery, "unverified");
   assert.strictEqual(host.gateway.status, "present");
+  const wbsBin = path.join(path.dirname(cli), "wl-design-wbs.js");
+  const wbsExamples = path.resolve(path.dirname(cli), "../files/.github/skills/planning-wbs/examples");
+  const runWbs = (action, file) => execFileSync(process.execPath, [wbsBin, action, "--file", file], { cwd: agents, encoding: "utf8" });
+  assert.ok(fs.existsSync(path.join(installDir, "node_modules/.bin", process.platform === "win32" ? "wl-design-wbs.cmd" : "wl-design-wbs")));
+  assert.strictEqual(JSON.parse(runWbs("draft", path.join(wbsExamples, "reviewed.json"))).tasks.length, 8);
+  const wbsFile = "dispatch.wbs.json";
+  fs.copyFileSync(path.join(wbsExamples, wbsFile), path.join(agents, wbsFile));
+  const task = JSON.parse(runInstalled(["task", "--input", "校验 WBS 派工清单", "--file", wbsFile, "--json"], agents));
+  assert.deepStrictEqual(task.notice.skills, ["planning.wbs"]);
+  const verified = JSON.parse(runInstalled(["verify", "wbs", "--file", wbsFile, "--run-id", task.runId, "--json"], agents));
+  assert.deepStrictEqual(verified.summary, { pass: 11, fail: 0, skip: 0 });
+  assert.strictEqual(verified.reports[0].metrics.taskCount, 7);
+  assert.strictEqual(JSON.parse(runInstalled(["status", "--run-id", task.runId, "--json"], agents)).validationStatus, "partial");
+  assert.match(runWbs("report", wbsFile), /待人工评审/);
+
   const modelDir = path.join(agents, "docs");
   fs.mkdirSync(modelDir);
   fs.writeFileSync(

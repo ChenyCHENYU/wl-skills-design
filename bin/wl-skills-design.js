@@ -10,10 +10,10 @@ const ROOT = path.resolve(__dirname, "..");
 const FILES_DIR = path.join(ROOT, "files");
 const PACKAGE = require(path.join(ROOT, "package.json"));
 const { validateDesignModelFile } = require(path.join(ROOT, "lib", "design-model.js"));
-const { verifySpecDir, verifyFlowchartFile, verifyDbDir, verifyApiDir } = require(path.join(ROOT, "lib", "verify.js"));
+const { verifySpecDir, verifyFlowchartFile, verifyDbDir, verifyApiDir, verifyWbsFile } = require(path.join(ROOT, "lib", "verify.js"));
 const shared = require(path.join(ROOT, "lib", "shared-assets.js"));
 const { COMMAND_NAMES, getCommand, helpCommandLines } = require("../lib/cli-catalog.js");
-const { gatewayInstallPaths, hostProfiles } = require("../lib/host-profiles.cjs");
+const { gatewayForEntry, gatewayInstallPaths, hostProfiles } = require("../lib/host-profiles.cjs");
 const integrationSupport = require("../lib/project-integration.cjs");
 const OWNER = "wl-skills-design";
 const EDITORS_FILE = path.join(
@@ -100,7 +100,7 @@ function parseArgs(argv) {
       else result[key] = value;
     }
     else if (arg.startsWith("-")) throw new Error(`未知选项：${arg}`);
-    else if (result.command === "verify" && !result.domain && /^(spec|flowchart|db|api)$/.test(arg)) result.domain = arg;
+    else if (result.command === "verify" && !result.domain && /^(spec|flowchart|db|api|wbs)$/.test(arg)) result.domain = arg;
     else if (result.command === "protocol" && (arg === "describe" || arg === "request")) result.protocolSub = arg;
     else if (["task", "route", "explain"].includes(result.command)) result.input = result.input ? `${result.input} ${arg}` : arg;
     else throw new Error(`未知命令：${arg}`);
@@ -147,6 +147,7 @@ ${helpCommandLines()}
   npx @agile-team/wl-skills-design validate-model --model docs/design-model.json --json
   npx @agile-team/wl-skills-design verify flowchart --file docs/flowchart/REQ-A-01-示例.drawio
   npx @agile-team/wl-skills-design verify spec --target ./my-project
+  npx @agile-team/wl-skills-design verify wbs --file docs/wbs/dispatch.wbs.json --json
 `;
 }
 
@@ -169,18 +170,9 @@ function runValidateModel(options, target) {
   return result.ok ? 0 : 1;
 }
 
-function walkFiles(dir, predicate, base = dir) {
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .sort((a, b) => a.name.localeCompare(b.name, "en"))
-    .flatMap((entry) => {
-      const full = path.join(dir, entry.name);
-      return entry.isDirectory() ? walkFiles(full, predicate, base) : predicate(full) ? [full] : [];
-    });
-}
+const { walkFiles, domainTargets, isWbsFile } = require("../lib/verification-targets");
 
-function markdownSubjects(target, requested, domain) {
+function markdownSubjects(target, requested) {
   const groups = new Map();
   const addDirectory = (dir) => groups.set(dir, undefined);
   for (const item of requested) {
@@ -188,9 +180,7 @@ function markdownSubjects(target, requested, domain) {
     if (!fs.existsSync(full)) throw new Error(`待验证目标不存在：${item}`);
     const stat = fs.statSync(full);
     if (stat.isDirectory()) {
-      if (domain === "spec") {
-        for (const file of walkFiles(full, (file) => /\.md$/i.test(file))) addDirectory(path.dirname(file));
-      } else addDirectory(full);
+      for (const file of walkFiles(full, (file) => /\.md$/i.test(file))) addDirectory(path.dirname(file));
     } else if (stat.isFile() && /\.md$/i.test(full)) {
       const dir = path.dirname(full);
       if (!groups.has(dir)) groups.set(dir, []);
@@ -200,48 +190,56 @@ function markdownSubjects(target, requested, domain) {
   return groups;
 }
 
-function flowchartSubjects(target, requested) {
+function fileSubjects(target, requested, { label, accepts, discover = accepts, emptyDirectory }) {
   const files = requested.flatMap((item) => {
     const full = path.resolve(target, item);
     if (!fs.existsSync(full)) throw new Error(`待验证目标不存在：${item}`);
-    if (fs.statSync(full).isDirectory()) return walkFiles(full, (file) => /\.drawio$/i.test(file));
-    if (fs.statSync(full).isFile() && /\.drawio$/i.test(full)) return [full];
-    throw new Error(`待验证目标必须是 draw.io 文件或目录：${item}`);
+    const stat = fs.statSync(full);
+    if (stat.isDirectory()) {
+      const found = walkFiles(full, discover);
+      if (!found.length && emptyDirectory) throw new Error(`${item} ${emptyDirectory}`);
+      return found;
+    }
+    if (stat.isFile() && accepts(full)) return [full];
+    throw new Error(`待验证目标必须是 ${label} 文件或目录：${item}`);
   });
   return [...new Set(files)];
 }
 
 function runVerify(options, target) {
   const domain = options.domain;
-  if (!domain) throw new Error("verify 需要域参数：verify spec | flowchart | db | api");
+  if (!domain) throw new Error("verify 需要域参数：verify spec | flowchart | db | api | wbs");
   const runtime = require("../lib/task-runtime.js");
   const handle = runtime.validationStart(target, { runId: options.runId, targets: options.files.length ? options.files.map((item) => { const file = path.resolve(target, item); return normalizeRel(path.relative(target, fs.existsSync(file) ? fs.realpathSync(file) : file)); }) : ["docs", ".github/contracts/wl-delivery-profile.v1.json"] });
   const reports = [];
+  const requested = domainTargets(target, options.files, domain).filter((item, index) =>
+    options.files.length && path.resolve(target, options.files[index]) !== path.resolve(target) || fs.existsSync(path.resolve(target, item)));
 
   try {
   if (domain === "flowchart") {
-    const files = options.files.length
-      ? flowchartSubjects(target, options.files)
-      : walkFiles(path.join(target, "docs"), (file) => file.endsWith(".drawio"));
+    const files = fileSubjects(target, requested, { label: "draw.io", accepts: (file) => /\.drawio$/i.test(file) });
     if (!files.length) throw new Error("未找到 .drawio 文件；可用 --file 指定");
     for (const file of files) reports.push(verifyFlowchartFile(file));
+  } else if (domain === "wbs") {
+    const emptyDirectory = "未找到 *.wbs.json 或 wbs.json，可用 --file 指定 WBS JSON 文件";
+    const files = fileSubjects(target, requested, { label: "WBS JSON", accepts: (file) => /\.json$/i.test(file), discover: isWbsFile, emptyDirectory });
+    if (!files.length) throw new Error(emptyDirectory);
+    for (const file of files) reports.push(verifyWbsFile(file));
   } else if (domain === "spec") {
-    const groups = markdownSubjects(target, options.files, domain);
-    if (!options.files.length) {
-      const specRoot = path.join(target, "docs", "spec");
-      for (const file of walkFiles(specRoot, (item) => item.endsWith(".md"))) groups.set(path.dirname(file), undefined);
-    }
+    const groups = markdownSubjects(target, requested);
     const valid = [...groups.entries()].filter(([dir, files]) => files ? files.length : fs.readdirSync(dir).some((name) => /^(ch1[-_]3|4\.\d+).*\.md$/.test(name)));
-    if (!valid.length) throw new Error("未找到需求说明书目录（docs/spec/{project-code}/）；可用 --file 指定");
+    if (!valid.length) {
+      const present = requested.some(item => fs.existsSync(path.resolve(target, item)) && fs.statSync(path.resolve(target, item)).isDirectory());
+      throw new Error(present ? "需求资料目录已存在，但没有可识别的分册文件；完整验证需要 ch1-3.md、4.x-*.md（如 4.1-order.md）。可用 --file 选择具体 Markdown，未识别内容会保留未验证或失败。" : "未找到需求说明书目录（docs/spec/{project-code}/）；可用 --file 指定");
+    }
     for (const [dir, files] of valid) reports.push(verifySpecDir(dir, files));
   } else if (domain === "db" || domain === "api") {
-    const groups = markdownSubjects(target, options.files, domain);
-    if (!options.files.length) groups.set(path.join(target, "docs", domain), undefined);
+    const groups = markdownSubjects(target, requested);
     const valid = [...groups.entries()].filter(([dir, files]) => files ? files.length : fs.existsSync(dir) && fs.readdirSync(dir).some((name) => /\.md$/.test(name)));
     if (!valid.length) throw new Error(`未找到 ${domain} 设计文档目录（docs/${domain}/）；可用 --file 指定`);
     for (const [dir, files] of valid) reports.push(domain === "db" ? verifyDbDir(dir, files) : verifyApiDir(dir, files));
   } else {
-    throw new Error(`不支持的域：${domain}（当前支持 spec、flowchart、db、api）`);
+    throw new Error(`不支持的域：${domain}（当前支持 spec、flowchart、db、api、wbs）`);
   }
 
   } catch (error) {
@@ -261,6 +259,10 @@ function runVerify(options, target) {
   } else {
     for (const report of reports) {
       console.log(`\n  ${report.ok ? "✔" : "✖"} ${domain}：${normalizeRel(path.relative(target, report.subject))}`);
+      if (domain === "wbs" && report.mechanicalOk && report.metrics) {
+        const { developmentPoints, taskCount, estimates } = report.metrics;
+        console.log(`     新增和修改功能 ${developmentPoints} 项，任务 ${taskCount} 项，估算合计（低值 / 最可能 / 高值）${estimates.low} / ${estimates.likely} / ${estimates.high} 人天`);
+      }
       for (const item of report.checks) {
         if (item.status === "pass") continue;
         const tag = item.status === "fail" ? "✖" : "…";
@@ -268,7 +270,11 @@ function runVerify(options, target) {
       }
     }
     console.log(`\n  ${mechanicalOk ? "✔" : "✖"} 机械检查：通过 ${summary.pass}，失败 ${summary.fail}，跳过 ${summary.skip}`);
-    console.log(`  runId: ${handle.metadata.runId}；完整规范验证=${mechanicalOk ? "partial" : "failed"}，语义与未实现机械检查仍未验证\n`);
+    if (domain === "wbs") {
+      for (const item of reports[0].coverage.semantic) console.log(`  待人工核对 ${item.id} ${item.name}`);
+    }
+    const pending = domain === "wbs" ? "" : "，语义与未实现机械检查仍未验证";
+    console.log(`  runId: ${handle.metadata.runId}；完整规范验证=${receipt.validationStatus}${pending}\n`);
   }
   return mechanicalOk ? 0 : 1;
 }
@@ -330,15 +336,28 @@ function ensureInside(target, rel) {
   return shared.preflight(target, rel);
 }
 
+function compactEntry(selection, rel) {
+  const skill = gatewayForEntry(PACKAGE.name, selection, rel);
+  const header = rel.startsWith(".kiro/") ? "---\ninclusion: auto\ndescription: 需求、原型、流程图及产品设计评审\n---\n" : "";
+  const content = header + [
+    `仅已接入的非移动项目读 \`${skill}\`。需求、原型、流程图、接口设计、设计评审、WBS，排除代码审查。`,
+    "咨询用 route，执行用本地 wl-skills-design task --input 原话，按 notice 报技能与待检项。verify 后用同一 runId 查 status。\n",
+  ].join("\n");
+  return { rel, content, hash: hashBuffer(Buffer.from(content)) };
+}
+
 function buildSources(selection, editors) {
   const adapterByPath = new Set(editors.map(item => normalizeRel(item.outputPath)));
   const entries = new Set(selection.entryFiles.map(item => item.replaceAll("<skill>", OWNER)));
-  if (selection.integration === "expanded") {
+  let sources;
+  if (selection.integration === "compact") {
+    sources = [...entries].map(rel => compactEntry(selection, rel));
+  } else {
     for (const editor of editors) if (selection.hosts.includes(editor.id === "agents" ? "codex" : editor.id)) entries.add(normalizeRel(editor.outputPath));
+    sources = getAllFiles(FILES_DIR).map(src => ({ rel: normalizeRel(path.relative(FILES_DIR, src)), src, hash: hashFile(src) }))
+      .filter(item => entries.has(item.rel) || (!adapterByPath.has(item.rel) &&
+        !item.rel.endsWith(`/${OWNER}/SKILL.md`) && !item.rel.includes("/_compat/")));
   }
-  const sources = getAllFiles(FILES_DIR).map(src => ({ rel: normalizeRel(path.relative(FILES_DIR, src)), src, hash: hashFile(src) }))
-    .filter(item => entries.has(item.rel) || (selection.integration === "expanded" && !adapterByPath.has(item.rel) &&
-      !item.rel.endsWith(`/${OWNER}/SKILL.md`) && !item.rel.includes("/_compat/")));
   const canonical = { src: path.join(FILES_DIR, `.agents/skills/${OWNER}/SKILL.md`) };
   canonical.sourceHash = hashFile(canonical.src);
   canonical.content = fs.readFileSync(canonical.src, "utf8").replaceAll("__WL_SKILLS_DESIGN_VERSION__", PACKAGE.version);
@@ -365,7 +384,8 @@ function buildInstallPlan(command, target, sources, state, force) {
     if (shared.SHARED_MARKDOWN.has(source.rel)) {
       const current = fs.existsSync(dest) ? fs.readFileSync(dest, "utf8") : null;
       try {
-        const planned = shared.planMarkdown(current, fs.readFileSync(source.src, "utf8"), old ? { ...old, installedHash: old.hash } : null, OWNER, force);
+        const text = source.content ?? fs.readFileSync(source.src, "utf8");
+        const planned = shared.planMarkdown(current, text, old ? { ...old, installedHash: old.hash } : null, OWNER, force);
         const record = { path: source.rel, ...planned.record, hash: planned.record.installedHash };
         files.push(record);
         if (current !== planned.content) operations.push({ type: "write", ...source, dest, existed: current !== null,
@@ -615,7 +635,7 @@ function printResult(value, json) {
 
 function runInstall(options, target, editors) {
   const state = readState(target);
-  const selection = integrationSupport.resolveIntegration({ projectRoot: target, hosts: options.hosts, editor: options.editor || undefined, integration: options.integration, recorded: state });
+  const selection = integrationSupport.resolveIntegration({ packageKey: "design", projectRoot: target, hosts: options.hosts, editor: options.editor || undefined, integration: options.integration, recorded: state });
   const selected = selection.hosts;
   const sources = buildSources(selection, editors);
   const plan = buildInstallPlan(options.command, target, sources, state, options.force);
@@ -636,7 +656,7 @@ function runInstall(options, target, editors) {
   const before = fs.existsSync(configFile) ? fs.readFileSync(configFile, "utf8") : null;
   const document = before === null ? {} : JSON.parse(before);
   const currentProfile = configuration.value;
-  const nextProfile = { ...currentProfile, schemaVersion: 1, integration: selection.integration, hosts: selection.hosts };
+  const nextProfile = integrationSupport.nextProjectConfig(currentProfile, selection);
   if (JSON.stringify(currentProfile) !== JSON.stringify(nextProfile)) {
     plan.operations.push({ type: "write", rel: configRel, dest: configFile, existed: before !== null,
       currentHash: before === null ? null : hashFile(configFile), content: JSON.stringify(configRel === "package.json" ? { ...document, wlSkills: nextProfile } : nextProfile, null, 2) + "\n" });
@@ -961,6 +981,7 @@ const COMMAND_HANDLERS = Object.freeze({
 });
 
 function main(argv = process.argv.slice(2)) {
+  if (argv[0] === "workspace") return require("../lib/workspace-cli.cjs").main(argv.slice(1));
   if (!fs.existsSync(FILES_DIR) || !fs.existsSync(EDITORS_FILE)) {
     throw new Error("包内容不完整，请重新安装");
   }

@@ -9,6 +9,7 @@ const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 const repo = path.resolve(__dirname, "..");
 const cli = path.join(repo, "bin/wl-skills-design.js");
+const wbsExample = path.join(repo, "files/.github/skills/planning-wbs/examples/dispatch.wbs.json");
 
 function snapshot(root) {
   const walk = (directory) => fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -40,12 +41,15 @@ async function fixture(body) {
   } finally { fs.rmSync(outer, { recursive: true, force: true }); }
 }
 
-test("Design 四领域单包稳定 execute 与原 verify 的检查、范围、机械结果同义", async () => fixture(async ({ root, run, execute }) => {
+test("Design 五领域单包稳定 execute 与原 verify 的检查、范围、机械结果同义", async () => fixture(async ({ root, run, execute }) => {
+  fs.mkdirSync(path.join(root, "docs/wbs"), { recursive: true });
+  fs.copyFileSync(wbsExample, path.join(root, "docs/wbs/dispatch.wbs.json"));
   for (const [domain, target, task] of [
     ["spec", "docs/spec/equipment/ch1-3.md", "检查需求说明书结构"],
     ["flowchart", "docs/flowchart/sample.drawio", "检查流程图结构"],
     ["db", "docs/db", "检查数据库设计结构"],
     ["api", "docs/api/01-inspection.md", "检查接口设计结构"],
+    ["wbs", "docs/wbs/dispatch.wbs.json", "检查 WBS 工作任务清单"],
   ]) {
     const runId = `invoke-${domain}`;
     const planned = run("task", "--input", task, "--file", target, "--run-id", runId);
@@ -70,6 +74,73 @@ test("Design 四领域单包稳定 execute 与原 verify 的检查、范围、�
     assert.ok(status.data.tools.at(-1).checkedFiles.every((item) => item.path.startsWith(target === "docs/db" ? target + "/" : target)));
     assert.equal(result.data.result.integration.projectRoot, root);
   }
+}));
+
+test("verify wbs 默认按 WBS 文件名递归发现，显式选择只校验指定 JSON", async () => fixture(async ({ root, run }) => {
+  const dir = path.join(root, "docs/wbs");
+  fs.mkdirSync(path.join(dir, "nested"), { recursive: true });
+  fs.copyFileSync(wbsExample, path.join(dir, "nested/wbs.json"));
+  fs.copyFileSync(wbsExample, path.join(dir, "dispatch.wbs.json"));
+  fs.writeFileSync(path.join(dir, "reviewed.json"), "{}");
+  fs.writeFileSync(path.join(root, "docs/other.wbs.json"), "{}");
+  const before = snapshot(dir);
+  const all = run("verify", "wbs");
+  assert.equal(all.code, 0, all.stderr);
+  assert.equal(all.data.mechanicalOk, true);
+  assert.equal(all.data.ok, false);
+  assert.equal(all.data.validationStatus, "partial");
+  assert.deepEqual(all.data.receipt.checkedFiles.map((item) => item.path).sort(), ["docs/wbs/dispatch.wbs.json", "docs/wbs/nested/wbs.json"]);
+  for (const report of all.data.reports) {
+    assert.equal(report.coverage.mechanical.length, 11);
+    assert.ok(report.coverage.mechanical.every((item) => item.status === "pass"));
+    assert.deepEqual(report.coverage.unverified.map((item) => item.id), ["WBS12", "WBS13", "WBS14"]);
+    assert.ok(report.metrics.taskCount > 0);
+  }
+  assert.deepEqual(snapshot(dir), before);
+  fs.copyFileSync(wbsExample, path.join(dir, "custom.json"));
+  const exact = run("verify", "wbs", "--file", "docs/wbs/custom.json");
+  assert.equal(exact.code, 0, exact.stderr);
+  assert.deepEqual(exact.data.receipt.checkedFiles.map((item) => item.path), ["docs/wbs/custom.json"]);
+  assert.ok(exact.data.receipt.checks.some((item) => item.id === "planning.wbs:WBS12" && item.status === "skipped"));
+  const human = spawnSync(process.execPath, [cli, "verify", "wbs", "--file", "docs/wbs/custom.json"], { cwd: root, encoding: "utf8" });
+  assert.equal(human.status, 0, human.stderr);
+  assert.match(human.stdout, /估算合计.*人天/);
+  assert.match(human.stdout, /待人工核对 WBS13 .*估算依据/);
+  assert.notEqual(run("verify", "wbs", "--file", "docs/api/01-inspection.md").code, 0);
+  assert.notEqual(run("verify", "wbs", "--file", "docs/api").code, 0);
+  assert.notEqual(run("verify", "wbs", "--file", "docs/wbs", "--file", "docs/api").code, 0);
+}));
+
+test("WBS 缺估算依据时按任务退回，容量保持未验证，同一 runId 能查到失败", async () => fixture(async ({ root, run, execute }) => {
+  const target = "docs/dispatch.wbs.json";
+  const model = JSON.parse(fs.readFileSync(wbsExample, "utf8"));
+  const task = model.tasks[0];
+  task.estimate.basis = "";
+  fs.writeFileSync(path.join(root, target), JSON.stringify(model));
+  const runId = "missing-basis";
+  assert.equal(run("task", "--input", "检查 WBS 工作任务清单", "--file", target, "--run-id", runId).code, 0);
+  const result = execute({ runId, executorId: "verify-wbs", parameters: { targets: [target] } });
+  assert.equal(result.data.result.execution.exitCode, 1);
+  const failed = JSON.parse(result.data.result.execution.stdout);
+  assert.equal(failed.validationStatus, "failed");
+  assert.equal(failed.reports[0].metrics.estimates, null);
+  assert.ok(failed.reports[0].checks.some((item) => item.rule === "WBS06" && item.status === "fail" && item.evidence === task.id));
+  assert.ok(failed.receipt.checks.some((item) => item.id === "planning.wbs:WBS10" && item.status === "skipped"));
+  assert.equal(run("status", "--run-id", runId).data.validationStatus, "failed");
+}));
+
+test("WBS JSON 无法解析时记录 WBS01 失败，剩余项未验证，保留原文件", async () => fixture(async ({ root, run }) => {
+  const file = "docs/broken.wbs.json";
+  const broken = '{"module":';
+  fs.writeFileSync(path.join(root, file), broken);
+  const failed = run("verify", "wbs", "--file", file, "--run-id", "broken-wbs");
+  assert.equal(failed.code, 1, failed.stderr);
+  assert.equal(failed.data.mechanicalOk, false);
+  assert.equal(failed.data.validationStatus, "failed");
+  assert.deepEqual(failed.data.receipt.checks.filter((item) => item.status === "failed").map((item) => item.id), ["planning.wbs:WBS01"]);
+  assert.equal(failed.data.receipt.checks.filter((item) => item.status === "skipped").length, 13);
+  assert.equal(run("status", "--run-id", "broken-wbs").data.validationStatus, "failed");
+  assert.equal(fs.readFileSync(path.join(root, file), "utf8"), broken);
 }));
 
 test("真实 API 违规保留失败 stdout 与同 runId 状态，业务文档字节不改", async () => fixture(async ({ root, run, execute }) => {

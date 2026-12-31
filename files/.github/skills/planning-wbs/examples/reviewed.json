@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "module": "订单处理",
+  "sources": [
+    {
+      "id": "REQ",
+      "version": "v2",
+      "location": "01-order-review.md · REQ §4"
+    },
+    {
+      "id": "CASE",
+      "version": "v2",
+      "location": "01-order-review.md · CASE §2"
+    },
+    {
+      "id": "IF",
+      "version": "v1",
+      "location": "01-order-review.md · IF §3"
+    }
+  ],
+  "features": [
+    {
+      "id": "F1",
+      "name": "确认订单",
+      "object": "订单",
+      "action": "确认",
+      "result": "待确认变为已确认，记一条确认履历",
+      "change": "modify",
+      "sourceIds": [
+        "REQ",
+        "CASE",
+        "IF"
+      ],
+      "entry": "订单 / 订单处理 / 确认",
+      "roles": [
+        "经办人"
+      ],
+      "work": [
+        "ui",
+        "service",
+        "integration",
+        "test"
+      ],
+      "cases": [
+        {
+          "id": "C1",
+          "type": "normal",
+          "given": "有权限且订单为待确认",
+          "when": "确认订单",
+          "then": "状态为已确认，履历新增一次，下游收到通知"
+        },
+        {
+          "id": "C2",
+          "type": "exception",
+          "given": "同一笔确认已经成功",
+          "when": "重发原请求",
+          "then": "状态不变，履历和通知均不重复"
+        }
+      ]
+    },
+    {
+      "id": "F2",
+      "name": "撤销确认",
+      "object": "订单",
+      "action": "撤销确认",
+      "result": "撤销成功后订单回到待确认",
+      "change": "add",
+      "sourceIds": [
+        "REQ",
+        "CASE",
+        "IF"
+      ],
+      "entry": "订单 / 订单处理 / 撤销确认",
+      "roles": [
+        "经办人"
+      ],
+      "work": [
+        "ui",
+        "service",
+        "integration",
+        "test"
+      ],
+      "cases": [
+        {
+          "id": "C3",
+          "type": "normal",
+          "given": "订单已确认且下游允许撤销",
+          "when": "撤销确认",
+          "then": "收到下游成功回执后恢复待确认并保留撤销履历"
+        },
+        {
+          "id": "C4",
+          "type": "boundary",
+          "given": "下游已开始处理并拒绝撤销",
+          "when": "请求撤销确认",
+          "then": "订单仍为已确认，提示拒绝原因"
+        }
+      ]
+    },
+    {
+      "id": "F3",
+      "name": "批量撤销",
+      "object": "订单批次",
+      "action": "撤销",
+      "result": "逐笔返回撤销结果",
+      "change": "pending",
+      "sourceIds": [
+        "REQ"
+      ],
+      "reason": "批内部分失败是否回滚尚未确定",
+      "owner": "业务代表"
+    }
+  ],
+  "people": [
+    {
+      "id": "页面岗",
+      "capacity": 1
+    },
+    {
+      "id": "服务岗",
+      "capacity": 1
+    },
+    {
+      "id": "联调岗",
+      "capacity": 0.5
+    },
+    {
+      "id": "测试岗",
+      "capacity": 1
+    }
+  ],
+  "calendar": {
+    "holidays": [],
+    "workingDays": []
+  }
+}

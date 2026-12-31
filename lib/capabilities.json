@@ -22,6 +22,12 @@
       ]
     },
     {
+      "id": "design.wbs",
+      "intents": ["create", "validate", "review", "repair", "maintain"],
+      "inputs": ["reviewed-design", "business-test-cases", "estimation-basis", "capacity-calendar"],
+      "outputs": ["functional-breakdown", "wbs-draft", "wbs-verification"]
+    },
+    {
       "id": "design.task-observability",
       "intents": [
         "route",
